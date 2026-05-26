@@ -1,129 +1,164 @@
-"""Screen for adding equipment profiles."""
+"""Reusable Kivy UI helpers used by all screens."""
 
-from app_ui import ScrollableFormScreen, make_button, make_dropdown, make_input, make_label, make_title
-from database import load_data, save_data
-from theme import DISABLED, ERROR, MUTED, PANEL, SUCCESS, WHITE
+from kivy.clock import Clock
+from kivy.graphics import Color, Rectangle
+from kivy.metrics import dp, sp
+from kivy.uix.boxlayout import BoxLayout
+from kivy.uix.button import Button
+from kivy.uix.dropdown import DropDown
+from kivy.uix.label import Label
+from kivy.uix.popup import Popup
+from kivy.uix.screenmanager import Screen
+from kivy.uix.scrollview import ScrollView
+from kivy.uix.textinput import TextInput
 
-DEVICE_TYPES = ["GNSS device", "Total Station", "Level", "Drone", "Laser Scanner"]
-OWNERSHIP_OPTIONS = ["Owned by me", "Rented from someone else"]
-DEFAULT_OWNER = "My Office"
-RENTED_OWNER = "Rented from someone else"
-SELECT_TYPE = "Select Device Type"
-SELECT_OWNER = "Select Device Owner"
+from theme import BG, INPUT_HINT, PANEL, PANEL_2, SUBTEXT, TEXT, WHITE
 
 
-class AddEquipmentScreen(ScrollableFormScreen):
-    """Create a new equipment/device profile."""
+def bind_text_size(widget):
+    """Let Label/Button text wrap inside its current widget bounds."""
+    widget.bind(size=widget.setter("text_size"))
+    return widget
 
-    def on_enter(self):
-        self.clear_form()
-        self._build_form()
-        self.finish_form_refresh()
 
-    def _build_form(self):
-        self.layout.add_widget(make_title("Create Equipment Profile"))
+def make_label(text="", height=None, font_size=16, bold=False, color=TEXT, markup=False,
+               halign="left", valign="middle", **kwargs):
+    """Create a consistent label."""
+    label = Label(
+        text=text,
+        font_size=sp(font_size),
+        bold=bold,
+        color=color,
+        markup=markup,
+        halign=halign,
+        valign=valign,
+        **kwargs,
+    )
+    if height is not None:
+        label.size_hint_y = None
+        label.height = dp(height)
+    return bind_text_size(label)
 
-        self.txt_id = make_input("Equipment ID (e.g., TS-01)")
-        self.layout.add_widget(self.txt_id)
 
-        self.btn_type = make_button(SELECT_TYPE, PANEL, 54, 16)
-        self.dropdown_type = make_dropdown(DEVICE_TYPES, lambda selected: setattr(self.btn_type, "text", selected))
-        self.btn_type.bind(on_release=self.dropdown_type.open)
-        self.layout.add_widget(self.btn_type)
+def make_title(text):
+    """Create a standard screen title."""
+    return make_label(text, height=30, font_size=18, bold=True, color=TEXT)
 
-        self.txt_brand = make_input("Brand (e.g., Leica, Sokkia)")
-        self.layout.add_widget(self.txt_brand)
 
-        self.txt_model = make_input("Model (e.g., IM 105)")
-        self.layout.add_widget(self.txt_model)
+def make_button(text, bg=PANEL, height=54, font_size=16, bold=False, color=WHITE, **kwargs):
+    """Create a consistent flat button."""
+    return Button(
+        text=text,
+        size_hint_y=None,
+        height=dp(height),
+        background_color=bg,
+        background_normal="",
+        font_size=sp(font_size),
+        bold=bold,
+        color=color,
+        **kwargs,
+    )
 
-        self.txt_sn = make_input("Serial Number (Required for Total Station)")
-        self.layout.add_widget(self.txt_sn)
 
-        self.btn_owner = make_button(DEFAULT_OWNER, PANEL, 54, 16)
-        self.dropdown_owner = make_dropdown(OWNERSHIP_OPTIONS, self.handle_ownership_change)
-        self.btn_owner.bind(on_release=self.dropdown_owner.open)
-        self.layout.add_widget(self.btn_owner)
+def make_input(hint, text="", disabled=False, color=WHITE):
+    """Create a standard one-line text input."""
+    return TextInput(
+        hint_text=hint,
+        text=text,
+        multiline=False,
+        size_hint_y=None,
+        height=dp(50),
+        font_size=sp(16),
+        background_color=PANEL,
+        foreground_color=color,
+        hint_text_color=INPUT_HINT,
+        disabled=disabled,
+        padding=[dp(12), dp(14), dp(12), dp(14)],
+    )
 
-        data = load_data()
-        self.btn_supplier = make_button(DEFAULT_OWNER, PANEL, 54, 16)
-        self.dropdown_supplier = make_dropdown(
-            list(data["device_owners"].keys()),
-            lambda selected: setattr(self.btn_supplier, "text", selected),
+
+def make_dropdown(items, on_select, disabled_message=None):
+    """Create a dropdown from text items and bind the selection callback."""
+    dropdown = DropDown()
+
+    if not items and disabled_message:
+        dropdown.add_widget(make_button(disabled_message, PANEL_2, 52, 15, disabled=True))
+
+    for item in items:
+        button = make_button(str(item), PANEL_2, 52, 16)
+        button.bind(on_release=lambda btn: dropdown.select(btn.text))
+        dropdown.add_widget(button)
+
+    dropdown.bind(on_select=lambda instance, selected: on_select(selected))
+    return dropdown
+
+
+def make_popup_message(text, title, size_hint=(0.90, 0.42)):
+    """Create a popup with a centered message and return popup + content layout."""
+    content = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(14))
+    message = make_label(
+        text,
+        font_size=16,
+        markup=True,
+        halign="center",
+        valign="middle",
+        color=TEXT,
+    )
+    content.add_widget(message)
+    popup = Popup(title=title, content=content, size_hint=size_hint)
+    return popup, content
+
+
+def add_spacer(layout, height=2):
+    """Add a small fixed vertical spacer."""
+    layout.add_widget(Label(size_hint_y=None, height=dp(height)))
+
+
+def scroll_to_top(scroll_view):
+    """Schedule a scroll view to return to the top after layout refresh."""
+    Clock.schedule_once(lambda dt: setattr(scroll_view, "scroll_y", 1), 0)
+
+
+class ThemedScreen(Screen):
+    """Base screen with the shared dark background."""
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        with self.canvas.before:
+            Color(*BG)
+            self._background_rect = Rectangle(size=self.size, pos=self.pos)
+        self.bind(size=self._sync_background, pos=self._sync_background)
+
+    def _sync_background(self, instance, value):
+        self._background_rect.pos = self.pos
+        self._background_rect.size = self.size
+
+
+class ScrollableFormScreen(ThemedScreen):
+    """Base class for screens that contain one vertical scrollable form."""
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.root_box = BoxLayout(
+            orientation="vertical",
+            padding=(dp(8), dp(2), dp(8), dp(8)),
+            spacing=dp(6),
         )
-        self.btn_supplier.bind(on_release=self.dropdown_supplier.open)
-        self._set_supplier_enabled(False)
-        self.layout.add_widget(self.btn_supplier)
+        self.scroll = ScrollView(size_hint=(1, 1))
+        self.layout = BoxLayout(orientation="vertical", spacing=dp(7), size_hint_y=None)
+        self.layout.bind(minimum_height=self.layout.setter("height"))
+        self.scroll.add_widget(self.layout)
+        self.root_box.add_widget(self.scroll)
+        self.add_widget(self.root_box)
 
-        self.lbl_error = make_label("", height=42, font_size=15, color=ERROR)
-        self.layout.add_widget(self.lbl_error)
+    def clear_form(self):
+        self.layout.clear_widgets()
 
-        btn_save = make_button("Save Profile Entry", SUCCESS, 54, 16, True)
-        btn_save.bind(on_press=self.save_equipment)
-        self.layout.add_widget(btn_save)
+    def finish_form_refresh(self):
+        add_spacer(self.layout)
+        scroll_to_top(self.scroll)
 
-        btn_back = make_button("Cancel", MUTED, 50, 15)
-        btn_back.bind(on_press=lambda instance: setattr(self.manager, "current", "main_menu"))
-        self.layout.add_widget(btn_back)
 
-    def _set_supplier_enabled(self, enabled):
-        self.btn_supplier.disabled = not enabled
-        self.btn_supplier.color = WHITE if enabled else DISABLED
-
-    def handle_ownership_change(self, target_status):
-        self.btn_owner.text = target_status
-
-        if target_status == DEFAULT_OWNER:
-            self.btn_supplier.text = DEFAULT_OWNER
-            self._set_supplier_enabled(False)
-            return
-
-        self.btn_supplier.text = SELECT_OWNER
-        self._set_supplier_enabled(True)
-
-    def save_equipment(self, instance):
-        data = load_data()
-        equipment_id = self.txt_id.text.strip()
-        error_message = self._validate_form(data, equipment_id)
-
-        if error_message:
-            self.lbl_error.text = error_message
-            return
-
-        data["equipments"][equipment_id] = self._build_equipment_record()
-        save_data(data)
-        self.manager.current = "main_menu"
-
-    def _validate_form(self, data, equipment_id):
-        if not equipment_id:
-            return "Error: Equipment ID is required."
-
-        if self.btn_type.text == SELECT_TYPE:
-            return "Error: Device type is required."
-
-        if equipment_id in data["equipments"]:
-            return "Error: This Equipment ID already exists."
-
-        if self.btn_type.text == "Total Station" and not self.txt_sn.text.strip():
-            return "Error: Serial number is required for Total Station."
-
-        if self.btn_owner.text == RENTED_OWNER:
-            supplier = self.btn_supplier.text
-            if supplier == SELECT_OWNER or supplier not in data["device_owners"]:
-                return "Error: Select the real device owner/supplier first."
-
-        return ""
-
-    def _build_equipment_record(self):
-        supplier = DEFAULT_OWNER
-        if self.btn_owner.text == RENTED_OWNER:
-            supplier = self.btn_supplier.text
-
-        return {
-            "type": self.btn_type.text,
-            "brand": self.txt_brand.text.strip(),
-            "model": self.txt_model.text.strip(),
-            "serial": self.txt_sn.text.strip(),
-            "ownership": self.btn_owner.text,
-            "supplier": supplier,
-        }
+def empty_state(text):
+    """Create a muted message row for empty lists."""
+    return make_label(text, height=60, font_size=16, color=SUBTEXT, halign="center")
